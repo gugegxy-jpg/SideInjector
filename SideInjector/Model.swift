@@ -50,6 +50,8 @@ final class Model: ObservableObject {
     @Published var savedIPAs: [URL] = []
     /// 可一次选择多个 dylib，逐个注入（注入名默认取各自文件名）。
     @Published var dylibs: [URL] = []
+    /// 自定义桌面图标源图片（PNG/JPG，留空则不改）。
+    @Published var iconImage: URL?
     @Published var bundleId: String = ""
     @Published var displayName: String = ""
 
@@ -224,7 +226,7 @@ final class Model: ObservableObject {
     private var installationInFlight = false
 
     /// 全流程阶段。配对只需一次：已配对会自动跳过该阶段。
-    let stages = ["解压 IPA", "注入 dylib", "修改 Bundle 信息", "重签", "打包 IPA", "设备配对", "安装到设备"]
+    let stages = ["解压 IPA", "注入 dylib", "修改 Bundle / 图标", "重签", "打包 IPA", "设备配对", "安装到设备"]
 
     private let pairingStage = 5
     private let installStage = 6
@@ -244,6 +246,7 @@ final class Model: ObservableObject {
     private struct InputSnapshot {
         let ipa: URL
         let dylibs: [URL]
+        let iconImage: URL?
         let p12: URL?
         let prov: URL?
         let pairing: URL?
@@ -259,6 +262,8 @@ final class Model: ObservableObject {
         let ipaName: String
         /// 已复制进沙盒的 dylib 与其注入名。
         let dylibs: [(url: URL, name: String)]
+        /// 自定义图标源图片（已复制进沙盒；nil 表示未选择）。
+        let iconCopy: URL?
         /// 「只注入导出」模式下为空（该模式不需要证书）。
         let p12Copy: URL?
         let provCopy: URL?
@@ -331,6 +336,7 @@ final class Model: ObservableObject {
 
         // 2) 立刻给出可见反馈：准备阶段要把 IPA/证书复制进沙盒，大 IPA 会耗时。
         let snap = InputSnapshot(ipa: ipa, dylibs: dylibs,
+                                 iconImage: iconImage,
                                  p12: certP12, prov: profile, pairing: pairingFile,
                                  bundleId: bundleId, displayName: displayName, certPass: certPass,
                                  skipSign: skipSign)
@@ -506,6 +512,21 @@ final class Model: ObservableObject {
         LogStore.shared.append("从 \(url.lastPathComponent) 提取了 \(extracted.count) 个 dylib（已加入注入列表）")
     }
 
+    /// 导入自定义图标源图片，复制进持久目录以保证后续流程可读。
+    func importIcon(_ url: URL?) {
+        guard let url else { iconImage = nil; return }
+        let fm = FileManager.default
+        let dir = Self.persistentInputDir()
+        let dst = dir.appendingPathComponent("\(UUID().uuidString)_\(url.lastPathComponent)")
+        let a = url.startAccessingSecurityScopedResource()
+        defer { if a { url.stopAccessingSecurityScopedResource() } }
+        if (try? fm.copyItem(at: url, to: dst)) != nil {
+            iconImage = dst
+        } else {
+            iconImage = url
+        }
+    }
+
     /// 展示用文件名：去掉导入时加上的 UUID 前缀，还原用户看到的原始名字。
     static func displayName(for url: URL) -> String {
         let n = url.lastPathComponent
@@ -672,6 +693,9 @@ final class Model: ObservableObject {
             }
         }
 
+        // 图标源图片（可选）：复制进沙盒供后续替换。
+        let iconCopy = copyIn(snap.iconImage, "icon_src.png")
+
         let tmp = fm.temporaryDirectory.appendingPathComponent("si_out_\(UUID().uuidString)")
         // 产物单独放一个目录、并用「原 IPA 名 + 后缀」命名：
         // 分享/保存到「文件」App 时名字才是可读的（原来是 signed_<UUID>.ipa）。
@@ -683,7 +707,7 @@ final class Model: ObservableObject {
             : "\(stem)-signed.ipa")
 
         return FlowContext(ipaCopy: ipaCopy, ipaName: snap.ipa.lastPathComponent,
-                           dylibs: copiedDylibs, p12Copy: p12Copy,
+                           dylibs: copiedDylibs, iconCopy: iconCopy, p12Copy: p12Copy,
                            provCopy: provCopy, pairingCopy: pairingCopy, tmp: tmp, outIpa: outIpa,
                            bundleId: snap.bundleId, displayName: snap.displayName,
                            certPass: snap.certPass, skipSign: snap.skipSign)
@@ -748,20 +772,18 @@ final class Model: ObservableObject {
                 case 2:
                     let b = ctx.bundleId.trimmingCharacters(in: .whitespacesAndNewlines)
                     let d = ctx.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    // 「没改」判定：留空，或与 IPA 自带的当前值**完全相同** → 什么都不写。
-                    // 这样即便用户手动填了与当前相同的值，也不会连带触发扩展 ID 同步
-                    // （改扩展 ID 属于产物语义变更，只能由显式开关触发）。
                     let original = Self.parseIpaInfo(RustBridge.shared.ipaInfo(ipa: ctx.ipaCopy.path))
                     let bChanged = !b.isEmpty && b != original.bundleId
                     let dChanged = !d.isEmpty && d != original.displayName
                     let sync = self.syncExtensionIDs
-                    if !bChanged && !dChanged && !sync {
-                        self.markSkipped(2, "未修改 Bundle 信息，跳过")
+                    let hasIcon = ctx.iconCopy != nil
+                    if !bChanged && !dChanged && !sync && !hasIcon {
+                        self.markSkipped(2, "未修改 Bundle / 图标，跳过")
                     } else {
                         guard let app = self.resolveApp(tmp: ctx.tmp) else {
                             self.pause(at: 2, reason: "未在 Payload 中找到 .app"); return
                         }
-                        self.markRunning(2, "修改 Bundle 信息…")
+                        self.markRunning(2, "修改 Bundle / 图标…")
                         if bChanged || dChanged {
                             if r.setBundleInfo(app: app.path,
                                                bundleId: bChanged ? b : "",
@@ -769,9 +791,14 @@ final class Model: ObservableObject {
                                 self.pause(at: 2, reason: "修改 Bundle 信息失败"); return
                             }
                         }
-                        // 显式修复：把嵌套扩展的 Bundle ID 对齐到主 App（只有勾选开关才会走到这里）。
                         if sync && r.syncExtensionIDs(app: app.path) != 0 {
                             self.pause(at: 2, reason: "同步嵌套扩展 Bundle ID 失败"); return
+                        }
+                        // 替换桌面图标（用户选了图片才做）。
+                        if let iconSrc = ctx.iconCopy {
+                            if r.setAppIcon(app: app.path, imagePath: iconSrc.path) != 0 {
+                                self.pause(at: 2, reason: "替换桌面图标失败：图片格式不受支持或 .app 结构异常"); return
+                            }
                         }
                         self.markDone(2)
                     }

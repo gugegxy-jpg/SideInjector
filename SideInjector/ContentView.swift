@@ -390,6 +390,34 @@ struct ContentView: View {
                     }
                 }
                 Divider()
+                Button {
+                    let picker = DocumentPicker(types: [.png, .jpeg, .image],
+                                                allowsMultiple: false) { urls in
+                        model.importIcon(urls.first)
+                    }
+                    topRootVC()?.present(picker, animated: true)
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("桌面图标（可选）").foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        if let icon = model.iconImage {
+                            Image(uiImage: UIImage(contentsOfFile: icon.path))
+                                .resizable().interpolation(.high)
+                                .frame(width: 28, height: 28).cornerRadius(6)
+                            Text(Model.displayName(for: icon))
+                                .font(.caption).foregroundStyle(.secondary)
+                                .lineLimit(1).truncationMode(.middle)
+                            Button { model.iconImage = nil } label: {
+                                Image(systemName: "minus.circle.fill")
+                            }
+                            .buttonStyle(.borderless).foregroundStyle(.secondary)
+                        } else {
+                            Text("未选择").foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                Divider()
                 TextField(model.bundleIdPlaceholder, text: $model.bundleId)
                     .textFieldStyle(.plain)
                     .fieldBackground()

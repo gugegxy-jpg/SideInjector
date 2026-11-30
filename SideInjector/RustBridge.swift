@@ -14,6 +14,9 @@ func si_inject_dylib(_ app: UnsafePointer<CChar>, _ src: UnsafePointer<CChar>, _
 @_silgen_name("si_extract_dylibs_from_deb")
 func si_extract_dylibs_from_deb(_ deb: UnsafePointer<CChar>, _ outDir: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
 
+@_silgen_name("si_set_app_icon")
+func si_set_app_icon(_ app: UnsafePointer<CChar>, _ imagePath: UnsafePointer<CChar>) -> Int32
+
 @_silgen_name("si_sign_bundle")
 func si_sign_bundle(_ app: UnsafePointer<CChar>, _ p12: UnsafePointer<CChar>?, _ pw: UnsafePointer<CChar>, _ prov: UnsafePointer<CChar>?, _ team: UnsafePointer<CChar>?) -> Int32
 
@@ -159,6 +162,11 @@ final class RustBridge {
     /// 只有用户主动勾选「同步嵌套扩展 Bundle ID」时才应调用。
     func syncExtensionIDs(app: String) -> Int32 {
         app.withCString { si_sync_extension_ids($0) }
+    }
+
+    /// 替换 .app 的桌面图标。传入 .app 目录路径和图标源图片（PNG/JPG）的绝对路径。
+    func setAppIcon(app: String, imagePath: String) -> Int32 {
+        app.withCString { a in imagePath.withCString { i in si_set_app_icon(a, i) } }
     }
 
     /// 安装到设备。`pairing` 为配对文件路径（经典通路需要；RSD 通路可传 nil）。

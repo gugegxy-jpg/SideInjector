@@ -36,3 +36,6 @@ tokio = { version = "1", features = ["rt", "net", "io-util", "time", "macros"] }
 # flate2 用纯 Rust 后端（miniz_oxide），确保 aarch64-apple-ios 交叉编译不引入 C 依赖。
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 tar = "0.4"
+# 桌面图标替换：图片解码（png/jpeg）+ 缩放 + png 编码。
+# default-features=false 避免 rayon/gif/tiff/webp 等无关依赖拖累 iOS 交叉编译体积。
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

@@ -25,6 +25,7 @@ mod pair;
 mod bundle;
 mod logbridge;
 mod deb;
+mod icon;
 
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
@@ -299,6 +300,25 @@ pub extern "C" fn si_install_progress() -> c_int {
 pub extern "C" fn si_string_free(p: *mut c_char) {
     if !p.is_null() {
         unsafe { drop(CString::from_raw(p)); }
+    }
+}
+
+/// 替换 .app 的桌面图标。0=成功，-1=失败。
+#[no_mangle]
+pub extern "C" fn si_set_app_icon(
+    app: *const c_char,
+    image_path: *const c_char,
+) -> c_int {
+    let (Some(app), Some(img)) = (to_str(app), to_str(image_path)) else {
+        log_msg("si_set_app_icon: null argument");
+        return -1;
+    };
+    match icon::set_app_icon(std::path::Path::new(&app), std::path::Path::new(&img)) {
+        Ok(_) => 0,
+        Err(e) => {
+            log_msg(&format!("图标替换失败：{e:#}"));
+            -1
+        }
     }
 }
 

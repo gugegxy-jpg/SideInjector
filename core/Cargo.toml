@@ -32,3 +32,7 @@ plist = "1"
 idevice = { version = "0.1.63", default-features = false, features = ["remote_pairing", "tcp", "ring", "rsd", "afc", "installation_proxy", "tunnel_tcp_stack"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "net", "io-util", "time", "macros"] }
+# .deb 注入支持：deb 是 ar 容器 + data.tar.gz，需要 gzip 解压 + tar 读取。
+# flate2 用纯 Rust 后端（miniz_oxide），确保 aarch64-apple-ios 交叉编译不引入 C 依赖。
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+tar = "0.4"

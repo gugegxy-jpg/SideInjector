@@ -445,11 +445,16 @@ final class Model: ObservableObject {
     }
 
     /// 选择 dylib 后立刻落盘到持久目录（可多选）。
+    /// `.deb` 文件也接受 —— 自动提取里面的 tweak dylib 后入列，deb 本身不保留。
     func importDylibs(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         let fm = FileManager.default
         let dir = Self.persistentInputDir()
         for url in urls {
+            if url.pathExtension.lowercased() == "deb" {
+                importDeb(url)
+                continue
+            }
             let dst = dir.appendingPathComponent("\(UUID().uuidString)_\(url.lastPathComponent)")
             let a = url.startAccessingSecurityScopedResource()
             if (try? fm.copyItem(at: url, to: dst)) != nil {
@@ -460,6 +465,45 @@ final class Model: ObservableObject {
             }
             if a { url.stopAccessingSecurityScopedResource() }
         }
+    }
+
+    /// 导入 `.deb`：复制进沙盒 → 调用 Rust 提取 →把提取出的 dylib 放到 Inputs 目录 →
+    /// 追加到 `dylibs`（deb 与临时提取目录随后删除）。deb 本身无需保留，避免占位。
+    private func importDeb(_ url: URL) {
+        let fm = FileManager.default
+        let dir = Self.persistentInputDir()
+        let a = url.startAccessingSecurityScopedResource()
+        defer { if a { url.stopAccessingSecurityScopedResource() } }
+
+        let uuid = UUID().uuidString
+        let debCopy = dir.appendingPathComponent("\(uuid)_\(url.lastPathComponent)")
+        if (try? fm.copyItem(at: url, to: debCopy)) == nil {
+            LogStore.shared.append("deb 导入持久目录失败：\(url.lastPathComponent)")
+            return
+        }
+        let extractDir = dir.appendingPathComponent("deb_\(uuid)", isDirectory: true)
+        let extracted = RustBridge.shared.extractDylibsFromDeb(deb: debCopy.path, outDir: extractDir.path) ?? []
+        // 不管成败都先清 deb、提取目录（成功时 dylib 已移到下面，不会受影响）。
+        defer {
+            try? fm.removeItem(at: debCopy)
+            try? fm.removeItem(at: extractDir)
+        }
+        if extracted.isEmpty {
+            LogStore.shared.append("deb 提取失败或没有可注入的 dylib：\(url.lastPathComponent)（详见日志）")
+            return
+        }
+        for src in extracted {
+            let srcURL = URL(fileURLWithPath: src)
+            let dst = dir.appendingPathComponent("\(UUID().uuidString)_\(srcURL.lastPathComponent)")
+            if (try? fm.moveItem(at: srcURL, to: dst)) != nil {
+                dylibs.append(dst)
+            } else {
+                // 同分区下移动失败基本不可能；真失败了直接用提取后的原路径（会在临时目录清理时一并消失，
+                // 但本次流程内仍可用）。
+                dylibs.append(srcURL)
+            }
+        }
+        LogStore.shared.append("从 \(url.lastPathComponent) 提取了 \(extracted.count) 个 dylib（已加入注入列表）")
     }
 
     /// 展示用文件名：去掉导入时加上的 UUID 前缀，还原用户看到的原始名字。

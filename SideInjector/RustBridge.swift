@@ -11,6 +11,9 @@ func si_unzip_ipa(_ ipa: UnsafePointer<CChar>, _ out: UnsafePointer<CChar>) -> I
 @_silgen_name("si_inject_dylib")
 func si_inject_dylib(_ app: UnsafePointer<CChar>, _ src: UnsafePointer<CChar>, _ name: UnsafePointer<CChar>) -> Int32
 
+@_silgen_name("si_extract_dylibs_from_deb")
+func si_extract_dylibs_from_deb(_ deb: UnsafePointer<CChar>, _ outDir: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
+
 @_silgen_name("si_sign_bundle")
 func si_sign_bundle(_ app: UnsafePointer<CChar>, _ p12: UnsafePointer<CChar>?, _ pw: UnsafePointer<CChar>, _ prov: UnsafePointer<CChar>?, _ team: UnsafePointer<CChar>?) -> Int32
 
@@ -91,6 +94,21 @@ final class RustBridge {
 
     func inject(app: String, dylib src: String, name: String) -> Int32 {
         app.withCString { a in src.withCString { s in name.withCString { n in si_inject_dylib(a, s, n) } } }
+    }
+
+    /// 从 `.deb` 提取可注入的 dylib 到 `outDir`，返回提取后的绝对路径列表（失败为 nil）。
+    ///
+    /// `deb` 内部实现：ar 容器 → data.tar.gz → 按 iOS tweak 布局（var/jb/usr/lib/，usr/lib/，
+    /// Library/MobileSubstrate/DynamicLibraries/）挑出 .dylib / .so。只处理 gzip，xz/zst 会回错误日志。
+    func extractDylibsFromDeb(deb: String, outDir: String) -> [String]? {
+        guard let p = deb.withCString({ d in
+            outDir.withCString({ o in si_extract_dylibs_from_deb(d, o) })
+        }) else { return nil }
+        defer { si_string_free(p) }
+        let json = String(cString: p)
+        guard let data = json.data(using: .utf8),
+              let arr = (try? JSONSerialization.jsonObject(with: data)) as? [String] else { return [] }
+        return arr
     }
 
     func sign(app: String, p12: String?, pw: String, prov: String?, team: String) -> Int32 {

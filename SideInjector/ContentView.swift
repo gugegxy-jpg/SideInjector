@@ -351,14 +351,16 @@ struct ContentView: View {
 
                 Divider()
                 Button {
-                    let picker = DocumentPicker(types: [UTType(filenameExtension: "dylib") ?? .data, .data],
+                    let picker = DocumentPicker(types: [UTType(filenameExtension: "dylib") ?? .data,
+                                                        UTType(filenameExtension: "deb") ?? .data,
+                                                        .data],
                                                 allowsMultiple: true) { urls in
                         model.importDylibs(urls)
                     }
                     topRootVC()?.present(picker, animated: true)
                 } label: {
                     HStack(spacing: 8) {
-                        Text("要注入的 dylib（可多选）").foregroundStyle(.primary)
+                        Text("要注入的 dylib / deb（可多选）").foregroundStyle(.primary)
                         Spacer(minLength: 8)
                         Text(model.dylibs.isEmpty ? "未选择" : "\(model.dylibs.count) 个")
                             .foregroundStyle(.secondary)

@@ -24,6 +24,7 @@ mod ziputil;
 mod pair;
 mod bundle;
 mod logbridge;
+mod deb;
 
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
@@ -298,5 +299,35 @@ pub extern "C" fn si_install_progress() -> c_int {
 pub extern "C" fn si_string_free(p: *mut c_char) {
     if !p.is_null() {
         unsafe { drop(CString::from_raw(p)); }
+    }
+}
+
+/// 从 `.deb` 里提取可注入的 dylib 到 `out_dir`。
+/// 成功返回 JSON 数组（提取后的绝对路径列表），失败返回 `null`。
+/// 调用方用 `si_string_free` 释放返回的字符串。
+///
+/// 用途：首页选 `.deb` 后把里面的 tweak dylib 抽出来，当作普通 dylib 走现有注入链路，
+/// 避免在 Swift 侧重新实现 ar/gzip/tar 解析。
+#[no_mangle]
+pub extern "C" fn si_extract_dylibs_from_deb(
+    deb: *const c_char,
+    out_dir: *const c_char,
+) -> *mut c_char {
+    let (Some(deb_path), Some(out)) = (to_str(deb), to_str(out_dir)) else {
+        log_msg("si_extract_dylibs_from_deb: null argument");
+        return std::ptr::null_mut();
+    };
+    match crate::deb::extract_dylibs(std::path::Path::new(&deb_path), std::path::Path::new(&out)) {
+        Ok(files) => {
+            let strs: Vec<String> = files.iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
+            let json = serde_json::to_string(&strs).unwrap_or_default();
+            CString::new(json).map(CString::into_raw).unwrap_or(std::ptr::null_mut())
+        }
+        Err(e) => {
+            log_msg(&format!("deb 提取失败：{e:#}"));
+            std::ptr::null_mut()
+        }
     }
 }

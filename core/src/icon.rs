@@ -15,6 +15,7 @@ use image::imageops::FilterType;
 use image::DynamicImage;
 use plist::{Dictionary, Value};
 use std::fs;
+use std::io::Cursor;
 use std::path::Path;
 
 /// (文件名不含后缀, 实际像素尺寸)。
@@ -59,8 +60,13 @@ pub fn set_app_icon(app_dir: &Path, image_path: &Path) -> Result<()> {
         let filename = format!("{base}{suffix}.png");
         let dest = app_dir.join(&filename);
         let resized = square.resize_exact(*size, *size, FilterType::Lanczos3);
+        // 用 write_to 编码到内存再落盘：DynamicImage 在 image 0.25 没有 save_with_format，
+        // write_to（Write + Seek）是稳定 API，同时避免依赖文件扩展名推断格式。
+        let mut png_bytes = Vec::new();
         resized
-            .save_with_format(&dest, image::ImageFormat::Png)
+            .write_to(&mut Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+            .with_context(|| format!("编码图标 PNG 失败：{size}×{size}"))?;
+        fs::write(&dest, &png_bytes)
             .with_context(|| format!("写入图标失败：{}", dest.display()))?;
         if !base_names.contains(base) {
             base_names.push(base);
@@ -113,16 +119,13 @@ fn update_plist_icons(app_dir: &Path, base_names: &[&str]) -> Result<()> {
     dict.remove("CFBundleIconName");
 
     // 构建 CFBundleIcons → CFBundlePrimaryIcon → CFBundleIconFiles 数组。
+    // 不写 CFBundleIconName：那是 asset catalog 编译后的引用名，我们没有 catalog。
     let icon_files: Vec<Value> = base_names
         .iter()
         .map(|n| Value::String(n.to_string()))
         .collect();
     let mut primary = Dictionary::new();
     primary.insert("CFBundleIconFiles".to_string(), Value::Array(icon_files));
-    primary.insert(
-        "CFBundleIconName".to_string(),
-        Value::String(String::new()), // 空字符串 → 忽略 asset catalog
-    );
     let mut icons = Dictionary::new();
     icons.insert("CFBundlePrimaryIcon".to_string(), Value::Dictionary(primary));
     dict.insert("CFBundleIcons".to_string(), Value::Dictionary(icons));
@@ -138,7 +141,6 @@ fn update_plist_icons(app_dir: &Path, base_names: &[&str]) -> Result<()> {
                 .collect();
             Value::Array(files)
         });
-        p.insert("CFBundleIconName".to_string(), Value::String(String::new()));
         p
     });
     dict.insert("CFBundleIcons~ipad".to_string(), Value::Dictionary(icons_ipad));

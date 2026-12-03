@@ -108,10 +108,11 @@ fn is_tweak_dylib(rel: &str) -> bool {
         || rel.starts_with("Library/MobileSubstrate/DynamicLibraries/")
 }
 
-/// 从 `data.tar.*` 的原始字节里判断压缩格式，返回解压后的读取器名与实际读取器。
+/// 从 `data.tar.*` 的原始字节里判断压缩格式，返回解压后的读取器。
 ///
 /// 目前支持 `.gz` 和未压缩 tar；其它格式（xz/zst）返回明确错误。
-fn open_data_tar(name: &str, raw: &[u8]) -> Result<Box<dyn Read + '_>> {
+/// 生命周期：返回的读取器借用 `raw`，由调用方保证 `raw` 在读取期间存活。
+fn open_data_tar<'a>(name: &str, raw: &'a [u8]) -> Result<Box<dyn Read + 'a>> {
     if name.ends_with(".gz") || name.ends_with(".gzip") {
         let d = GzDecoder::new(raw);
         return Ok(Box::new(d));

@@ -132,17 +132,20 @@ fn update_plist_icons(app_dir: &Path, base_names: &[&str]) -> Result<()> {
 
     // iPad 独立图标（iOS 9+ 可单独指定，这里跟 iPhone 一样）。
     let mut icons_ipad = Dictionary::new();
-    icons_ipad.insert("CFBundlePrimaryIcon".to_string(), {
-        let mut p = Dictionary::new();
-        p.insert("CFBundleIconFiles".to_string(), {
-            let files: Vec<Value> = base_names
-                .iter()
-                .map(|n| Value::String(n.to_string()))
-                .collect();
-            Value::Array(files)
-        });
-        p
-    });
+    icons_ipad.insert(
+        "CFBundlePrimaryIcon".to_string(),
+        Value::Dictionary({
+            let mut p = Dictionary::new();
+            p.insert("CFBundleIconFiles".to_string(), {
+                let files: Vec<Value> = base_names
+                    .iter()
+                    .map(|n| Value::String(n.to_string()))
+                    .collect();
+                Value::Array(files)
+            });
+            p
+        }),
+    );
     dict.insert("CFBundleIcons~ipad".to_string(), Value::Dictionary(icons_ipad));
 
     // 写回原格式（二进制 plist 保持二进制，XML 保持 XML）。

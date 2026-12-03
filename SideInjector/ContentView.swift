@@ -400,14 +400,18 @@ struct ContentView: View {
                     HStack(spacing: 8) {
                         Text("桌面图标（可选）").foregroundStyle(.primary)
                         Spacer(minLength: 8)
-                        if let icon = model.iconImage {
-                            Image(uiImage: UIImage(contentsOfFile: icon.path))
+                        // UIImage(contentsOfFile:) 返回可选：图片读不出（已被删/损坏）时退回「未选择」。
+                        if let icon = model.iconImage,
+                           let img = UIImage(contentsOfFile: icon.path) {
+                            Image(uiImage: img)
                                 .resizable().interpolation(.high)
                                 .frame(width: 28, height: 28).cornerRadius(6)
                             Text(Model.displayName(for: icon))
                                 .font(.caption).foregroundStyle(.secondary)
                                 .lineLimit(1).truncationMode(.middle)
-                            Button { model.iconImage = nil } label: {
+                            Button {
+                                model.iconImage = nil
+                            } label: {
                                 Image(systemName: "minus.circle.fill")
                             }
                             .buttonStyle(.borderless).foregroundStyle(.secondary)

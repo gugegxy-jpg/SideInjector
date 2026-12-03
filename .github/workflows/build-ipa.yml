@@ -14,7 +14,10 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # macos-latest（macos-15，arm64）自 2026-11 起长期容量不足：job 排队 ~15 分钟后
+    # 被 GitHub 取消（"not acquired by Runner ... even after multiple attempts"），
+    # steps 数组为空、代码根本没被编译。改用 macos-26（新池子）规避。
+    runs-on: macos-26
     # 创建 Release 需要写权限（Release 资源下载通常比 Actions artifact 快得多，且支持断点续传）
     permissions:
       contents: write
